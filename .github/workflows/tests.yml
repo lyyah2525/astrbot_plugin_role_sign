@@ -1,7 +1,13 @@
 name: Plugin checks
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
 permissions:
   contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,8 +24,8 @@ jobs:
       - name: Check files and metadata
         run: |
           python -I -B .github/check_public.py
-          ruff format --check --no-cache . .github/check_public.py
-          ruff check --no-cache . .github/check_public.py
+          ruff format --check --no-cache . .github/*.py
+          ruff check --no-cache . .github/*.py
       - name: Offline tests and isolated AstrBot lifecycle
         env:
           ASTRBOT_ROOT: ${{ runner.temp }}/role-sign-tests
@@ -27,3 +33,50 @@ jobs:
           python -m pip install -r requirements.txt astrbot==4.30.5 pytest==9.2.0 pytest-asyncio==1.5.0
           python -I -B -m pytest tests -q -p no:cacheprovider --tb=short --show-capture=no
           python -I -B tests/check_astrbot.py
+      - name: Build and load the installer
+        if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            tag=$(python -I -c 'import yaml; print("v" + yaml.safe_load(open("metadata.yaml"))["version"])')
+            if [[ "$tag" =~ rc[0-9]+$ ]]; then exit 0; fi
+          fi
+          python -I -B .github/build_release.py "$tag" "$RUNNER_TEMP/installer"
+          python -I -B tests/check_astrbot.py "$RUNNER_TEMP/installer/astrbot_plugin_role_sign-$tag.zip"
+      - name: Pass the tested package to the release job
+        if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-installer
+          path: ${{ runner.temp }}/installer/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-installer
+          path: installer
+      - name: Publish the verified ZIP as a stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          zip="installer/astrbot_plugin_role_sign-$tag.zip"
+          test -s "$zip" && test -s installer/notes.md || exit 1
+          grep -Fq "$(sha256sum "$zip" | cut -d ' ' -f1)" installer/notes.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$tag" "$zip" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "多社区角色签到 $tag" --notes-file installer/notes.md
