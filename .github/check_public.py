@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import subprocess
+import zlib
 from pathlib import Path
 
 import yaml
@@ -22,6 +23,52 @@ KNOWN = {
 }
 
 
+def check_logo(data: bytes) -> None:
+    # Accept only the static 8-bit RGB/RGBA logo. Ancillary chunks can contain
+    # author names, comments and other metadata; reject rather than publish them.
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("not a PNG")
+    offset = 8
+    pixels = bytearray()
+    while offset + 12 <= len(data):
+        length = int.from_bytes(data[offset : offset + 4], "big")
+        kind = data[offset + 4 : offset + 8]
+        end = offset + 8 + length
+        if end + 4 > len(data) or zlib.crc32(data[offset + 4 : end]) != int.from_bytes(
+            data[end : end + 4], "big"
+        ):
+            raise ValueError("corrupt PNG chunk")
+        payload = data[offset + 8 : end]
+        if offset == 8:
+            if (
+                kind != b"IHDR"
+                or length != 13
+                or payload[:8] != (256).to_bytes(4, "big") * 2
+            ):
+                raise ValueError("expected a 256 x 256 PNG")
+            if payload[8:] not in (b"\x08\x02\0\0\0", b"\x08\x06\0\0\0"):
+                raise ValueError("expected 8-bit RGB or RGBA without interlacing")
+            channels = 3 if payload[9] == 2 else 4
+        elif kind == b"IDAT":
+            pixels.extend(payload)
+        elif kind == b"IEND" and length == 0 and end + 4 == len(data):
+            stride = 1 + 256 * channels
+            decoder = zlib.decompressobj()
+            raw = decoder.decompress(pixels, 256 * stride + 1)
+            if (
+                not decoder.eof
+                or decoder.unused_data
+                or len(raw) != 256 * stride
+                or max(raw[::stride]) > 4
+            ):
+                raise ValueError("invalid pixel stream")
+            return
+        else:
+            raise ValueError("unexpected PNG data or metadata")
+        offset = end + 4
+    raise ValueError("missing PNG end marker")
+
+
 def check():
     os.chdir(ROOT)
     paths = set(
@@ -31,6 +78,11 @@ def check():
         .decode()
         .split("\0")
     ) - {""}
+    if (
+        "logo.png" not in paths
+        or "logo.png" not in Path(".github/installer.txt").read_text().splitlines()
+    ):
+        raise SystemExit("The root logo.png must be included in the installer")
     bad = []
     with default_settings() as settings:
         settings.disable_filters(
@@ -55,7 +107,7 @@ def check():
                         ".ini",
                         ".toml",
                     }
-                    and name not in {"LICENSE", ".gitignore"}
+                    and name not in {"LICENSE", ".gitignore", "logo.png"}
                 )
                 or p.stat().st_size > 1000000
                 or any(
@@ -65,6 +117,12 @@ def check():
                 )
             ):
                 bad.append(f"Unexpected file: {name!r}")
+                continue
+            if name == "logo.png":
+                try:
+                    check_logo(p.read_bytes())
+                except (ValueError, zlib.error) as exc:
+                    bad.append(f"Invalid logo.png: {exc}")
                 continue
             text = p.read_text(encoding="utf-8")
             if "\0" in text or re.search(

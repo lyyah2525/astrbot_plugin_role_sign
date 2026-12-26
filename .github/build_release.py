@@ -33,6 +33,7 @@ def build(tag, output):
     if not {
         "main.py",
         "metadata.yaml",
+        "logo.png",
         "LICENSE",
         "NOTICE.md",
         "requirements.txt",
@@ -40,7 +41,7 @@ def build(tag, output):
         raise ValueError("Invalid installer manifest")
     blobs = {}
     for path in paths:
-        if not re.fullmatch(
+        if path != "logo.png" and not re.fullmatch(
             r"(?:(?:providers|licenses|docs)/)?[\w-]+(?:\.[0-9]+)*\.(?:py|txt|html|md|yaml|json)|LICENSE",
             path,
         ):

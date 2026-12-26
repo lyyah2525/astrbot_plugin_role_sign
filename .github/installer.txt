@@ -6,6 +6,7 @@ local_import.py
 lan.py
 bind.html
 metadata.yaml
+logo.png
 _conf_schema.json
 requirements.txt
 LICENSE

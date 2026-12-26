@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import yaml
+from PIL import Image
 
 
 def main():
@@ -50,6 +51,12 @@ def main():
                 symlinks=True,
             )
         assert (dest / "main.py").read_bytes() == (folder / "main.py").read_bytes()
+        logo = dest / "logo.png"
+        assert logo.read_bytes() == (folder / "logo.png").read_bytes()
+        with Image.open(logo) as image:
+            assert image.format == "PNG" and image.size == (256, 256)
+            image.load()
+            assert not image.info and image.n_frames == 1
         loaded = M._load_plugin_metadata(str(dest))
         assert (
             loaded.name == name
@@ -151,6 +158,7 @@ def main():
                     and await asyncio.to_thread(Path(loaded.module.__file__).resolve)
                     == (dest / "main.py").resolve()
                 )
+                assert loaded.logo_path and Path(loaded.logo_path) == logo
                 plugin = loaded.star_cls
                 assert info["repo"] in importlib.import_module(loaded.module_path).HELP
                 assert plugin.settings.clock == "08:31" and not plugin.settings.master
@@ -185,7 +193,9 @@ def main():
                     config_data["messages"]["policy"] = "异常"
                     await editor.save_plugin_configs(config_data, name)
                     assert not plugin.jobs and plugin.engine is None
-                    plugin = ctx.get_registered_star(name).star_cls
+                    reloaded = ctx.get_registered_star(name)
+                    assert reloaded.logo_path and Path(reloaded.logo_path) == logo
+                    plugin = reloaded.star_cls
                     assert (
                         plugin.settings.lan_port == 6537
                         and plugin.portal.runner is None
@@ -218,6 +228,7 @@ def main():
                     and not dest.is_symlink()
                     and dest.parent == root / "data" / "plugins"
                 )
+                print("AstrBot recognized the 256x256 plugin logo on load and reload")
                 await pm.uninstall_plugin(name, delete_config=False, delete_data=False)
                 assert ctx.get_registered_star(name) is None and not dest.exists()
                 assert (
