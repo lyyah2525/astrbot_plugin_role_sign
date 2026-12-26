@@ -1,0 +1,6 @@
+target-version = "py312"
+[lint]
+extend-select = ["I", "BLE", "UP", "RUF", "SIM", "B", "ASYNC", "PIE"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+[lint.isort]
+known-first-party = ["astrbot_plugin_role_sign"]

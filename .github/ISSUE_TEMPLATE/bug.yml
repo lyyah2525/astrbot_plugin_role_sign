@@ -1,0 +1,23 @@
+name: 问题反馈
+description: 提供版本、操作步骤与脱敏错误码
+body:
+  - type: markdown
+    attributes:
+      value: 请勿附带真实账号、UID、Token、Cookie、验证码、二维码、链接、截图、数据库或完整日志。安全问题请先阅读 SECURITY.md。
+  - type: input
+    id: versions
+    attributes:
+      label: 插件、AstrBot 和 Python 版本
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: 社区及功能
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤、期望结果、实际结果和脱敏错误码
+      description: 使用 A1、R1 等示例编号代替个人信息。
+    validations:
+      required: true

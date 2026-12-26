@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>库街区绑定 · 多社区角色签到</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f6f5;color:#16302e;font:15px/1.65 system-ui,'PingFang SC',sans-serif}main{width:min(92%,470px);margin:clamp(24px,9vh,98px) auto}header{display:flex;align-items:center;justify-content:space-between;padding:0 4px 16px;font-size:14px}header b{font-weight:600;letter-spacing:.6px}header small{color:#15635d;background:#e1efeb;padding:3px 10px;border-radius:20px}article{background:white;border:1px solid #dde7e4;border-radius:22px;padding:clamp(22px,6vw,34px);box-shadow:0 14px 30px #092d230a}h1{font-size:25px;margin:7px 0 6px}p,footer{color:#516866;margin:0}footer{padding:17px 6px;font-size:13px}label{display:block;font-size:14px;font-weight:600;margin:22px 0 7px}input,button{border:1px solid #b8cecb;background:#fafcfb;color:inherit;border-radius:12px;width:100%;padding:13px 14px;font:inherit;font-size:16px}button{display:block;margin-top:16px;background:#08675c;border-color:transparent;color:white;cursor:pointer;font-weight:600}button:disabled{opacity:.56}button:focus-visible,input:focus{outline:3px solid #93d3c9;outline-offset:2px}#step{color:#146960;font-size:13px;font-weight:600;letter-spacing:.5px}#code{letter-spacing:6px;font:600 23px ui-monospace,monospace;text-align:center}#status:not(:empty){color:#934116;margin-top:14px}#time{display:block;color:#196f64;font-size:13px;margin-top:14px}strong{white-space:nowrap} [hidden]{display:none!important}
+</style></head><body><main><header><b>多社区角色签到</b><small>局域网 · HTTPS</small></header><article>
+<div id="step">第 1 步 / 共 2 步</div><h1 id="title">库街区绑定</h1><p id="desc">输入机器人在原私聊发来的 6 位配对码。不是短信验证码，也不需要后台密码。</p>
+<div id="pair" hidden><label for="code">私聊配对码</label><input id="code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" spellcheck="false"><button id="next">核对请求</button></div>
+<div id="send" hidden><label for="token">Token 或兼容凭据 JSON</label><input type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="16384" id="token" placeholder="粘贴本人已有的凭据"><button id="submit">提交并验证</button><small id="time"></small></div>
+<div id="status" role="status" aria-live="polite"></div></article><footer>请勿转发链接或配对码。取消请求请在原私聊发送 <strong>/社签 取消</strong>。绑定或重登不会立即签到。</footer></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let ticket=location.hash.slice(1),session='',interval,closed=false;
+function end(title,msg){closed=true;clearInterval(interval);ticket=session='';el('pair').hidden=el('send').hidden=true;el('code').value=el('token').value='';el('status').textContent='';el('step').textContent='多社区角色签到';el('title').textContent=title;el('desc').textContent=msg;}
+const invalid=()=>end('请重新发起请求','回原私聊发送 /社签 绑定 库街区，已有账号请用 /社签 重登 A3 并换成实际编号。用新链接打开，不要刷新旧页面。');
+const uncertain=()=>end('请到私聊核对','暂时无法确认提交结果。先用 /社签 账号 核对，不要重复提交。');
+async function post(path,data){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});}
+if(location.protocol!=='https:'||window.top!==window.self||!/^[0-9a-f]{64}$/.test(ticket))invalid();
+else{history.replaceState(null,'','/bind');el('pair').hidden=false;}
+el('next').onclick=async()=>{
+ const code=el('code').value.trim();el('code').value='';
+ if(!/^\d{6}$/.test(code)){el('status').textContent='请输入 6 位数字。';return;}
+ el('next').disabled=true;el('status').textContent='正在核对…';
+ try{
+ const r=await post('/pair',{ticket,code});
+ if(r.status===401){el('status').textContent='配对码不正确。连续错误 5 次后需重新发起。';return;}
+ if(!r.ok){invalid();return;}
+ const d=await r.json();if(closed)return;ticket='';session=d.session;
+ el('pair').hidden=true;el('send').hidden=false;el('step').textContent='第 2 步 / 共 2 步';el('title').textContent='库街区 · '+d.action;
+ el('desc').textContent='请核对操作与原私聊一致。只向你信任的部署机提交凭据，结果将发回本人私聊。';el('status').textContent='';
+ const deadline=Date.now()+d.seconds*1000;
+ const tick=()=>{const s=Math.ceil((deadline-Date.now())/1000);if(s<=0){invalid();return;}el('time').textContent=`剩余 ${Math.floor(s/60)} 分 ${s%60} 秒，含验证时间`;};interval=setInterval(tick,1000);tick();
+ }catch{end('连接未完成','检查局域网连接。请在原私聊取消本次请求后重新发起。');}finally{el('next').disabled=false;}
+};
+el('submit').onclick=async()=>{
+ const credential=el('token').value.trim();el('token').value='';
+ if(!credential||new TextEncoder().encode(credential).length>16384){el('status').textContent='凭据为空或过长，请重新填写。';return;}
+ el('submit').disabled=true;el('token').disabled=true;clearInterval(interval);el('time').textContent='提交中…';
+ try{const r=await post('/submit',{session,credential});if(r.status===202)end('已提交，等待验证','请回到原私聊查看结果。提交不代表绑定成功，未收到消息时请用 /社签 账号 核对。');else if(r.status===410)invalid();else uncertain();}catch{uncertain();}
+};
+el('code').onkeydown=e=>{if(e.key==='Enter')el('next').click();};
+window.addEventListener('pagehide',invalid);
+</script></body></html>

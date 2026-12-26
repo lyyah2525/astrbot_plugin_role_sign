@@ -1,0 +1,7 @@
+name: astrbot_plugin_role_sign
+display_name: 多社区角色签到
+author: Lyyah
+version: "1.5.3"
+repo: https://github.com/lyyah2525/astrbot_plugin_role_sign
+desc: 私聊发送 /社签 查看用法。米游社、森空岛、库街区仅为已选角色手动或定时签到；塔吉多仅查角色。新账号首次选角后默认开启定时，支持按账号关闭或自定义时间。
+astrbot_version: ">=4.30.0,<5"
